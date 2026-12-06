@@ -1,0 +1,1469 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GALERIA VHS // O Porão do Açougueiro (1974)</title>
+  <!-- A-Frame Framework -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <!-- Tailwind CSS para UI/HUD/Overlay -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fontes estilo terminal/VHS e serifada clássica para as obras -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=VT323&display=swap" rel="stylesheet">
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050404;
+      font-family: 'VT323', monospace;
+    }
+
+    /* =========================================
+       EFEITOS DE CÂMERA VHS (CAMADAS DE TELA)
+       ========================================= */
+    .vhs-overlay-container {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      overflow: hidden;
+    }
+
+    /* Vinheta escura e aberração cromática nas bordas */
+    .vhs-vignette {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        circle at center,
+        transparent 52%,
+        rgba(10, 4, 4, 0.45) 80%,
+        rgba(0, 0, 0, 0.92) 100%
+      );
+      box-shadow:
+        inset 4px 0 18px rgba(255, 0, 40, 0.14),
+        inset -4px 0 18px rgba(0, 220, 255, 0.14);
+    }
+
+    /* Scanlines horizontais típicas de tubo CRT / VHS */
+    .vhs-scanlines {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0) 50%,
+        rgba(0, 0, 0, 0.34) 51%,
+        rgba(0, 0, 0, 0.34) 100%
+      );
+      background-size: 100% 4px;
+      animation: scanlineScroll 8s linear infinite;
+    }
+
+    /* Barra de interferência de tracking VHS que desce periodicamente */
+    .vhs-tracking-bar {
+      position: absolute;
+      left: 0;
+      width: 100%;
+      height: 28px;
+      background: linear-gradient(
+        to bottom,
+        transparent,
+        rgba(255, 255, 255, 0.08) 30%,
+        rgba(220, 255, 240, 0.15) 50%,
+        rgba(255, 40, 60, 0.09) 70%,
+        transparent
+      );
+      filter: blur(1px);
+      opacity: 0;
+      animation: vhsTracking 9s infinite;
+    }
+
+    /* Canvas de ruído/granulação estática em tempo real */
+    #vhs-noise-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.09;
+      mix-blend-mode: screen;
+    }
+
+    /* Tremulação sutil da imagem VHS */
+    .vhs-jitter {
+      animation: vhsJitter 0.18s infinite;
+    }
+
+    /* Texto estilo OSD de filmadora VHS */
+    .vhs-text {
+      font-family: 'VT323', monospace;
+      color: #e8ece6;
+      text-shadow:
+        2px 0 1px rgba(255, 20, 50, 0.75),
+        -2px 0 1px rgba(0, 225, 255, 0.75),
+        0 0 8px rgba(255, 255, 255, 0.45);
+      letter-spacing: 0.08em;
+    }
+
+    .rec-dot {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      background-color: #ef233c;
+      border-radius: 50%;
+      box-shadow: 0 0 10px #ef233c;
+      animation: blinkRec 1.1s steps(2, start) infinite;
+    }
+
+    /* Retículo central para mira/interação */
+    #reticle {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 14px;
+      height: 14px;
+      transform: translate(-50%, -50%);
+      border: 1.5px solid rgba(255, 255, 255, 0.55);
+      border-radius: 50%;
+      z-index: 25;
+      pointer-events: none;
+      transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    #reticle.active {
+      transform: translate(-50%, -50%) scale(1.65);
+      border-color: #ef233c;
+      background-color: rgba(239, 35, 60, 0.22);
+      box-shadow: 0 0 12px rgba(239, 35, 60, 0.8);
+    }
+
+    /* Tooltip de inspeção quando olha para um quadro */
+    #inspect-prompt {
+      position: fixed;
+      top: calc(50% + 28px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 26;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    /* Estilo da barra de rolagem do modal */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #120d0c;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #5c1c1c;
+      border-radius: 3px;
+    }
+
+    @keyframes scanlineScroll {
+      0% { background-position: 0 0; }
+      100% { background-position: 0 100px; }
+    }
+
+    @keyframes vhsTracking {
+      0%, 78% { top: -10%; opacity: 0; }
+      80% { opacity: 0.85; }
+      95% { top: 105%; opacity: 0.6; }
+      100% { top: 110%; opacity: 0; }
+    }
+
+    @keyframes vhsJitter {
+      0% { transform: translate(0, 0); }
+      25% { transform: translate(0.4px, -0.3px); }
+      50% { transform: translate(-0.4px, 0.2px); }
+      75% { transform: translate(0.2px, 0.3px); }
+      100% { transform: translate(0, 0); }
+    }
+
+    @keyframes blinkRec {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================
+       TELA DE ENTRADA / AVISO DE CONTEÚDO
+       ========================================= -->
+  <div id="intro-screen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4 backdrop-blur-sm transition-opacity duration-700">
+    <div class="max-w-xl w-full border border-stone-700/80 bg-stone-950/90 p-6 sm:p-8 rounded-lg shadow-[0_0_50px_rgba(140,15,15,0.28)] text-stone-200 relative overflow-hidden">
+      <div class="flex items-center justify-between border-b border-stone-800 pb-3 mb-5">
+        <span class="vhs-text text-xl text-red-500 flex items-center gap-2">
+          <span class="rec-dot"></span> FITA ENCONTRADA // ARQUIVO #04
+        </span>
+        <span class="vhs-text text-lg text-stone-400">31 OUT 1974</span>
+      </div>
+
+      <h1 style="font-family: 'Playfair Display', serif;" class="text-2xl sm:text-4xl font-extrabold text-stone-100 tracking-wide mb-3">
+        O Porão do Açougueiro
+      </h1>
+      <p class="font-mono text-xs sm:text-sm text-stone-400 leading-relaxed mb-6">
+        Registro recuperado em fita magnética VHS no subsolo de um antigo matadouro abandonado no interior. Três pinturas perturbadoras foram encontradas iluminadas sob holofotes improvisados em meio a ganchos, ferrugem e concreto úmido.
+      </p>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6 text-xs font-mono bg-stone-900/80 p-3.5 rounded border border-stone-800">
+        <div>
+          <span class="text-red-400 block font-bold mb-1">[MOVER]</span>
+          Teclas <span class="text-white">W A S D</span> ou <span class="text-white">Setas</span>
+        </div>
+        <div>
+          <span class="text-red-400 block font-bold mb-1">[OLHAR]</span>
+          Arraste o <span class="text-white">Mouse</span> ou toque na tela
+        </div>
+        <div>
+          <span class="text-red-400 block font-bold mb-1">[INSPECIONAR]</span>
+          <span class="text-white">Clique</span> sobre os quadros iluminados
+        </div>
+      </div>
+
+      <button id="btn-enter" class="w-full py-3.5 px-6 bg-red-900/85 hover:bg-red-800 active:scale-[0.99] text-stone-100 font-bold tracking-widest uppercase rounded border border-red-600/60 shadow-[0_0_20px_rgba(220,38,38,0.35)] transition cursor-pointer text-xl vhs-text">
+        ► REPRODUZIR FITA E ENTRAR NO PORÃO
+      </button>
+    </div>
+  </div>
+
+  <!-- =========================================
+       CAMADA DE FILTRO DE CÂMERA VHS + HUD OSD
+       ========================================= -->
+  <div class="vhs-overlay-container vhs-jitter">
+    <canvas id="vhs-noise-canvas"></canvas>
+    <div class="vhs-scanlines"></div>
+    <div class="vhs-tracking-bar"></div>
+    <div class="vhs-vignette"></div>
+
+    <!-- HUD Canto Superior Esquerdo: Status PLAY / REC -->
+    <div class="absolute top-4 left-4 sm:top-6 sm:left-6 flex flex-col gap-1">
+      <div class="vhs-text text-2xl sm:text-3xl flex items-center gap-2.5">
+        <span>PLAY ►</span>
+        <span class="text-red-500 text-xl sm:text-2xl flex items-center gap-1.5">
+          <span class="rec-dot"></span> REC
+        </span>
+      </div>
+      <div class="vhs-text text-base sm:text-lg text-stone-300/90">
+        SP // CH-03 [SUBSOLO NORTE]
+      </div>
+    </div>
+
+    <!-- HUD Canto Inferior Esquerdo: Data e Relógio VHS -->
+    <div class="absolute bottom-4 left-4 sm:bottom-6 sm:left-6">
+      <div id="vhs-clock" class="vhs-text text-xl sm:text-2xl">
+        19:42:11 &nbsp; OCT 31 1974
+      </div>
+      <div class="vhs-text text-sm sm:text-base text-stone-400">
+        WASD: MOVER &bull; MOUSE: OLHAR &bull; CLIQUE: ABRIR OBRA
+      </div>
+    </div>
+  </div>
+
+  <!-- Controles Interativos no Canto Superior Direito (Áudio + Ajuda) -->
+  <div class="fixed top-4 right-4 sm:top-6 sm:right-6 z-30 flex items-center gap-2">
+    <button id="btn-audio" title="Ativar/Desativar Som Ambiente" class="vhs-text text-lg sm:text-xl px-3 py-1.5 bg-black/70 hover:bg-stone-900 border border-stone-600/80 rounded text-stone-200 cursor-pointer transition flex items-center gap-2">
+      <span id="audio-icon">🔊</span>
+      <span id="audio-label" class="hidden sm:inline">ÁUDIO: ON</span>
+    </button>
+    <button id="btn-reset-pos" title="Voltar ao centro do porão" class="vhs-text text-lg sm:text-xl px-3 py-1.5 bg-black/70 hover:bg-stone-900 border border-stone-600/80 rounded text-stone-200 cursor-pointer transition">
+      ↺ CENTRO
+    </button>
+  </div>
+
+  <!-- Retículo Central e Prompt de Inspeção -->
+  <div id="reticle"></div>
+  <div id="inspect-prompt" class="opacity-0 translate-y-1">
+    <div class="bg-black/85 border border-red-700/80 px-3.5 py-1.5 rounded text-center shadow-lg">
+      <span id="prompt-title" class="block text-red-400 text-xs font-mono uppercase tracking-wider">Obra Identificada</span>
+      <span class="vhs-text text-lg text-white">[ CLIQUE PARA INSPECIONAR A OBRA ]</span>
+    </div>
+  </div>
+
+  <!-- =========================================
+       OVERLAY / MODAL DE INSPEÇÃO DA OBRA DE ARTE
+       ========================================= -->
+  <div id="art-modal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/90 p-3 sm:p-6 backdrop-blur-md">
+    <div class="relative w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-stone-950 border border-stone-700 rounded-xl shadow-[0_0_60px_rgba(0,0,0,0.95)] flex flex-col md:flex-row">
+      
+      <!-- Botão Fechar Superior -->
+      <button id="btn-close-modal" aria-label="Fechar visualização" class="absolute top-3 right-3 z-10 bg-black/80 hover:bg-red-900 text-stone-200 border border-stone-600 rounded-lg px-3 py-1 vhs-text text-xl cursor-pointer transition">
+        ✕ FECHAR [ESC]
+      </button>
+
+      <!-- Coluna da Imagem em Alta Resolução -->
+      <div class="w-full md:w-3/5 bg-black flex items-center justify-center p-4 sm:p-6 border-b md:border-b-0 md:border-r border-stone-800 relative">
+        <div class="p-2 bg-stone-900 border-4 border-amber-950/80 shadow-[0_0_35px_rgba(180,40,30,0.2)] rounded">
+          <img id="modal-art-img" src="" alt="Obra de arte selecionada" referrerpolicy="no-referrer" class="max-h-[52vh] md:max-h-[70vh] w-auto object-contain rounded-sm" />
+        </div>
+      </div>
+
+      <!-- Coluna de Detalhes Curadoriais / Macabros -->
+      <div class="w-full md:w-2/5 p-5 sm:p-7 flex flex-col justify-between text-stone-200">
+        <div>
+          <div class="flex items-center gap-2 text-red-500 font-mono text-xs uppercase tracking-widest mb-2">
+            <span>●</span>
+            <span id="modal-art-catalog">PEÇA #01 // EVIDÊNCIA</span>
+          </div>
+
+          <h2 id="modal-art-title" style="font-family: 'Playfair Display', serif;" class="text-2xl sm:text-3xl font-bold text-stone-100 leading-tight mb-2">
+            Título da Obra
+          </h2>
+
+          <p id="modal-art-artist" class="font-mono text-xs text-amber-400/90 mb-4 pb-3 border-b border-stone-800">
+            Autor Desconhecido, c. 1973
+          </p>
+
+          <div class="mb-4">
+            <span class="block text-[11px] font-mono uppercase tracking-wider text-stone-500 mb-1">Técnica & Suporte</span>
+            <p id="modal-art-medium" class="text-xs sm:text-sm font-mono text-stone-300">
+              Óleo sobre tela envelhecida
+            </p>
+          </div>
+
+          <div>
+            <span class="block text-[11px] font-mono uppercase tracking-wider text-stone-500 mb-1">Relatório de Perícia</span>
+            <p id="modal-art-desc" class="text-sm text-stone-300 leading-relaxed font-sans">
+              Descrição detalhada da obra...
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-stone-800 flex items-center justify-between text-xs font-mono text-stone-500">
+          <span>SETOR SUBSOLO // GALERIA</span>
+          <button id="btn-close-modal-bottom" class="text-red-400 hover:text-red-300 underline cursor-pointer">
+            Retornar ao porão →
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================
+       CENA 3D A-FRAME: PORÃO / AÇOUGUE DE TERROR
+       ========================================= -->
+  <a-scene
+    id="basement-scene"
+    renderer="antialias: true; colorManagement: true; exposure: 0.95;"
+    fog="type: exponential; color: #090807; density: 0.058"
+    vr-mode-ui="enabled: false">
+
+    <!-- Gerenciamento de Assets e Cursor -->
+    <a-assets timeout="5000"></a-assets>
+
+    <!-- Jogador / Câmera com Raycaster para clique nos quadros -->
+    <a-entity id="player-rig" position="0 0 3.8">
+      <a-camera
+        id="main-camera"
+        position="0 1.65 0"
+        look-controls="pointerLockEnabled: false; reverseMouseDrag: false"
+        wasd-controls="acceleration: 24"
+        boundary-clamp="minX: -8.6; maxX: 8.6; minZ: -8.6; maxZ: 8.6">
+        <!-- Cursor vinculado ao mouse/toque para clicar nas obras -->
+        <a-entity
+          id="mouse-cursor"
+          cursor="rayOrigin: mouse; fuse: false"
+          raycaster="objects: .clickable; far: 18">
+        </a-entity>
+        <!-- Lanterna fraca acoplada à câmera para ajudar na exploração -->
+        <a-light
+          type="spot"
+          color="#d8e2dc"
+          intensity="0.65"
+          distance="14"
+          angle="38"
+          penumbra="0.85"
+          position="0.15 -0.1 0">
+        </a-light>
+      </a-camera>
+    </a-entity>
+
+    <!-- =========================================
+         ILUMINAÇÃO GERAL DO PORÃO (SOMBRIA)
+         ========================================= -->
+    <a-light type="ambient" color="#1e1b18" intensity="0.32"></a-light>
+
+    <!-- Lâmpada central suspensa com defeito elétrico (pisca suavemente) -->
+    <a-entity position="0 4.6 1.2">
+      <!-- Fio elétrico -->
+      <a-cylinder radius="0.015" height="1.2" position="0 0.6 0" color="#111111"></a-cylinder>
+      <!-- Cúpula metálica enferrujada -->
+      <a-cone radius-bottom="0.28" radius-top="0.06" height="0.16" position="0 0 0" color="#2b2623" material="roughness: 0.85; metalness: 0.6"></a-cone>
+      <!-- Bulbo incandescente -->
+      <a-sphere id="flicker-bulb" radius="0.07" position="0 -0.08 0" color="#ffddaa" material="emissive: #ffaa44; emissiveIntensity: 1.5"></a-sphere>
+      <!-- Luz pontual oscilante -->
+      <a-light id="flicker-light" type="point" color="#ffbe6b" intensity="0.85" distance="13" decay="2" position="0 -0.25 0" lamp-flicker></a-light>
+    </a-entity>
+
+    <!-- Segunda lâmpada no fundo esquerdo (luz fria doentia) -->
+    <a-entity position="-5.5 4.7 -4.5">
+      <a-cylinder radius="0.015" height="1.0" position="0 0.5 0" color="#111111"></a-cylinder>
+      <a-cone radius-bottom="0.25" radius-top="0.05" height="0.15" color="#222725" material="roughness: 0.9"></a-cone>
+      <a-sphere radius="0.065" position="0 -0.07 0" color="#b7e4c7" material="emissive: #74c69d; emissiveIntensity: 1.1"></a-sphere>
+      <a-light type="point" color="#84a98c" intensity="0.55" distance="11" decay="2" position="0 -0.22 0"></a-light>
+    </a-entity>
+
+    <!-- =========================================
+         ARQUITETURA DO PORÃO (20m x 20m x 5.6m)
+         ========================================= -->
+    <a-entity id="basement-structure">
+      <!-- Piso de concreto rachado e manchado -->
+      <a-plane
+        id="floor-mesh"
+        rotation="-90 0 0"
+        width="20"
+        height="20"
+        material="roughness: 0.92; metalness: 0.1; repeat: 4 4">
+      </a-plane>
+
+      <!-- Ralo central metálico com mancha escura ao redor -->
+      <a-entity position="0 0.005 0.5" rotation="-90 0 0">
+        <a-circle radius="1.45" color="#1f0707" material="opacity: 0.65; transparent: true; roughness: 0.3"></a-circle>
+        <a-circle radius="0.38" color="#1a1a1a" material="metalness: 0.8; roughness: 0.5"></a-circle>
+        <!-- Grades do ralo -->
+        <a-plane width="0.55" height="0.04" position="0 0.12 0.004" color="#080808"></a-plane>
+        <a-plane width="0.62" height="0.04" position="0 0 0.004" color="#080808"></a-plane>
+        <a-plane width="0.55" height="0.04" position="0 -0.12 0.004" color="#080808"></a-plane>
+      </a-entity>
+
+      <!-- Teto escuro de madeira podre e concreto -->
+      <a-plane
+        id="ceiling-mesh"
+        position="0 5.6 0"
+        rotation="90 0 0"
+        width="20"
+        height="20"
+        material="color: #1c1917; roughness: 0.95; repeat: 4 4">
+      </a-plane>
+
+      <!-- Paredes Principais (Concreto sujo na parte superior + Azulejos de açougue sujos na metade inferior) -->
+      <!-- Parede Norte (Fundo - Z = -10) -->
+      <a-box id="wall-north-upper" position="0 4.05 -10.1" width="20.4" height="3.1" depth="0.3" material="roughness: 0.95; repeat: 5 1"></a-box>
+      <a-box id="wall-north-tiles" position="0 1.25 -10.05" width="20.2" height="2.5" depth="0.32" material="roughness: 0.65; metalness: 0.08; repeat: 8 2"></a-box>
+
+      <!-- Parede Sul (Entrada - Z = +10) -->
+      <a-box id="wall-south-upper" position="0 4.05 10.1" width="20.4" height="3.1" depth="0.3" material="roughness: 0.95; repeat: 5 1"></a-box>
+      <a-box id="wall-south-tiles" position="0 1.25 10.05" width="20.2" height="2.5" depth="0.32" material="roughness: 0.65; repeat: 8 2"></a-box>
+
+      <!-- Parede Oeste (Esquerda - X = -10) -->
+      <a-box id="wall-west-upper" position="-10.1 4.05 0" rotation="0 90 0" width="20.4" height="3.1" depth="0.3" material="roughness: 0.95; repeat: 5 1"></a-box>
+      <a-box id="wall-west-tiles" position="-10.05 1.25 0" rotation="0 90 0" width="20.2" height="2.5" depth="0.32" material="roughness: 0.65; repeat: 8 2"></a-box>
+
+      <!-- Parede Leste (Direita - X = +10) -->
+      <a-box id="wall-east-upper" position="10.1 4.05 0" rotation="0 -90 0" width="20.4" height="3.1" depth="0.3" material="roughness: 0.95; repeat: 5 1"></a-box>
+      <a-box id="wall-east-tiles" position="10.05 1.25 0" rotation="0 -90 0" width="20.2" height="2.5" depth="0.32" material="roughness: 0.65; repeat: 8 2"></a-box>
+
+      <!-- Vigas estruturais de madeira no teto e pilares nos cantos -->
+      <a-entity id="beams-container"></a-entity>
+
+      <!-- Tubulações metálicas enferrujadas no teto e paredes -->
+      <a-cylinder position="-9.65 4.8 0" rotation="90 0 0" radius="0.14" height="20" color="#3b261d" material="roughness: 0.85; metalness: 0.65"></a-cylinder>
+      <a-cylinder position="-9.65 4.35 0" rotation="90 0 0" radius="0.08" height="20" color="#2c332e" material="roughness: 0.8; metalness: 0.7"></a-cylinder>
+      <a-cylinder position="0 5.15 -9.65" rotation="0 0 90" radius="0.16" height="20" color="#38241b" material="roughness: 0.85; metalness: 0.6"></a-cylinder>
+      <a-cylinder position="6.2 2.8 -9.82" radius="0.09" height="5.6" color="#3a251c" material="roughness: 0.85; metalness: 0.65"></a-cylinder>
+      <a-cylinder position="-6.2 2.8 -9.82" radius="0.09" height="5.6" color="#2e3530" material="roughness: 0.85; metalness: 0.65"></a-cylinder>
+    </a-entity>
+
+    <!-- =========================================
+         AS 3 OBRAS DE ARTE (GALERIA CENTRAL)
+         ========================================= -->
+
+    <!-- OBRA 1: PAREDE NORTE (CENTRO) - "Exposição 01 — O Vulto (Myers)" -->
+    <a-entity id="artwork-group-1" position="0 2.35 -9.82">
+      <!-- Holofote dedicado focado no quadro -->
+      <a-light type="spot" color="#fff1dc" intensity="2.6" distance="9" angle="34" penumbra="0.65" position="0 2.2 2.2" target="#art-canvas-1"></a-light>
+      <!-- Luminária do holofote presa no teto -->
+      <a-entity position="0 2.3 2.2" rotation="42 0 0">
+        <a-cylinder radius="0.12" height="0.32" color="#181818" material="metalness: 0.8; roughness: 0.4"></a-cylinder>
+      </a-entity>
+
+      <!-- Moldura ornamentada pesada -->
+      <a-box id="frame-outer-1" position="0 0 -0.04" width="2.75" height="3.35" depth="0.12" color="#24150e" material="roughness: 0.7; metalness: 0.25"></a-box>
+      <a-box id="frame-inner-1" position="0 0 -0.01" width="2.52" height="3.12" depth="0.13" color="#4a3219" material="roughness: 0.55; metalness: 0.45"></a-box>
+      <!-- Tela da Obra 1 (Clicável) -->
+      <a-plane
+        id="art-canvas-1"
+        class="clickable artwork-plane"
+        data-art-id="0"
+        position="0 0 0.065"
+        width="2.32"
+        height="2.92"
+        material="roughness: 0.65; metalness: 0.05">
+      </a-plane>
+      <!-- Placa de identificação metálica abaixo do quadro -->
+      <a-box id="plaque-1" position="0 -1.92 0.02" width="0.95" height="0.22" depth="0.04" color="#3d2c18" material="metalness: 0.7; roughness: 0.4"></a-box>
+    </a-entity>
+
+    <!-- OBRA 2: PAREDE OESTE (ESQUERDA) - "Exposição 02 — Silhueta Urbana (Myers)" -->
+    <a-entity id="artwork-group-2" position="-9.82 2.35 -1.2" rotation="0 90 0">
+      <a-light type="spot" color="#ffe8d6" intensity="2.5" distance="9" angle="35" penumbra="0.65" position="0 2.2 2.2" target="#art-canvas-2"></a-light>
+      <a-entity position="0 2.3 2.2" rotation="42 0 0">
+        <a-cylinder radius="0.12" height="0.32" color="#181818" material="metalness: 0.8; roughness: 0.4"></a-cylinder>
+      </a-entity>
+
+      <a-box id="frame-outer-2" position="0 0 -0.04" width="2.75" height="3.35" depth="0.12" color="#24150e" material="roughness: 0.7; metalness: 0.25"></a-box>
+      <a-box id="frame-inner-2" position="0 0 -0.01" width="2.52" height="3.12" depth="0.13" color="#4a3219" material="roughness: 0.55; metalness: 0.45"></a-box>
+      <!-- Tela da Obra 2 (Clicável) -->
+      <a-plane
+        id="art-canvas-2"
+        class="clickable artwork-plane"
+        data-art-id="1"
+        position="0 0 0.065"
+        width="2.32"
+        height="2.92"
+        material="roughness: 0.65; metalness: 0.05">
+      </a-plane>
+      <a-box id="plaque-2" position="0 -1.92 0.02" width="0.95" height="0.22" depth="0.04" color="#3d2c18" material="metalness: 0.7; roughness: 0.4"></a-box>
+    </a-entity>
+
+    <!-- OBRA 3: PAREDE LESTE (DIREITA) - "Exposição 03 — Criogenia Sombria (Sub-Zero)" -->
+    <a-entity id="artwork-group-3" position="9.82 2.35 -1.2" rotation="0 -90 0">
+      <a-light type="spot" color="#ffe8d6" intensity="2.5" distance="9" angle="35" penumbra="0.65" position="0 2.2 2.2" target="#art-canvas-3"></a-light>
+      <a-entity position="0 2.3 2.2" rotation="42 0 0">
+        <a-cylinder radius="0.12" height="0.32" color="#181818" material="metalness: 0.8; roughness: 0.4"></a-cylinder>
+      </a-entity>
+
+      <a-box id="frame-outer-3" position="0 0 -0.04" width="2.75" height="3.35" depth="0.12" color="#24150e" material="roughness: 0.7; metalness: 0.25"></a-box>
+      <a-box id="frame-inner-3" position="0 0 -0.01" width="2.52" height="3.12" depth="0.13" color="#4a3219" material="roughness: 0.55; metalness: 0.45"></a-box>
+      <!-- Tela da Obra 3 (Clicável) -->
+      <a-plane
+        id="art-canvas-3"
+        class="clickable artwork-plane"
+        data-art-id="2"
+        position="0 0 0.065"
+        width="2.32"
+        height="2.92"
+        material="roughness: 0.65; metalness: 0.05">
+      </a-plane>
+      <a-box id="plaque-3" position="0 -1.92 0.02" width="0.95" height="0.22" depth="0.04" color="#3d2c18" material="metalness: 0.7; roughness: 0.4"></a-box>
+    </a-entity>
+
+    <!-- =========================================
+         MOBILIÁRIO E ADEREÇOS DE AÇOUGUE / TERROR
+         ========================================= -->
+
+    <!-- 1. MESA DE AÇOUGUEIRO PESADA (CENTRO-DIREITA) -->
+    <a-entity id="butcher-table" position="2.6 0 -2.2" rotation="0 -14 0">
+      <!-- Tampo grosso de madeira manchada -->
+      <a-box id="butcher-top" position="0 0.92 0" width="2.5" height="0.18" depth="1.25" material="roughness: 0.82"></a-box>
+      <!-- 4 Pernas robustas -->
+      <a-box position="-1.08 0.42 -0.48" width="0.16" height="0.84" depth="0.16" color="#261911" material="roughness: 0.9"></a-box>
+      <a-box position="1.08 0.42 -0.48" width="0.16" height="0.84" depth="0.16" color="#261911" material="roughness: 0.9"></a-box>
+      <a-box position="-1.08 0.42 0.48" width="0.16" height="0.84" depth="0.16" color="#261911" material="roughness: 0.9"></a-box>
+      <a-box position="1.08 0.42 0.48" width="0.16" height="0.84" depth="0.16" color="#261911" material="roughness: 0.9"></a-box>
+      <!-- Travessas inferiores -->
+      <a-box position="0 0.22 -0.48" width="2.1" height="0.08" depth="0.08" color="#22150e"></a-box>
+      <a-box position="0 0.22 0.48" width="2.1" height="0.08" depth="0.08" color="#22150e"></a-box>
+
+      <!-- Tábua de corte ensanguentada -->
+      <a-box position="-0.25 1.03 0.05" width="0.85" height="0.05" depth="0.58" color="#4f3524" material="roughness: 0.75"></a-box>
+      <a-circle position="-0.2 1.057 0.02" rotation="-90 0 0" radius="0.22" color="#3b0909" material="roughness: 0.35"></a-circle>
+
+      <!-- Cutelo de açougueiro cravado na madeira -->
+      <a-entity position="-0.18 1.15 0.04" rotation="12 22 -38">
+        <!-- Lâmina -->
+        <a-box position="0 0 0" width="0.34" height="0.15" depth="0.012" color="#7d8285" material="metalness: 0.85; roughness: 0.35"></a-box>
+        <!-- Mancha escura na ponta da lâmina -->
+        <a-box position="0.08 -0.03 0.007" width="0.16" height="0.08" depth="0.002" color="#3a0707"></a-box>
+        <!-- Cabo de madeira -->
+        <a-cylinder position="-0.25 0.03 0" rotation="0 0 90" radius="0.024" height="0.22" color="#2b180c"></a-cylinder>
+      </a-entity>
+
+      <!-- Balança antiga de prato suspenso -->
+      <a-entity position="0.78 1.01 -0.15">
+        <a-cylinder radius="0.14" height="0.06" position="0 0.03 0" color="#2d3330" material="metalness: 0.75; roughness: 0.5"></a-cylinder>
+        <a-cylinder radius="0.025" height="0.45" position="0 0.25 0" color="#3a403d" material="metalness: 0.8"></a-cylinder>
+        <a-cylinder radius="0.16" height="0.03" position="0 0.48 0" rotation="90 0 0" color="#d9d2c5" material="roughness: 0.4"></a-cylinder>
+        <a-ring radius-inner="0.15" radius-outer="0.17" position="0 0.48 0.016" color="#2b2620"></a-ring>
+        <!-- Prato da balança -->
+        <a-cone radius-bottom="0.04" radius-top="0.22" height="0.06" position="0 0.54 0" color="#525855" material="metalness: 0.8; roughness: 0.4" open-ended="true"></a-cone>
+      </a-entity>
+
+      <!-- Balde metálico sujo ao lado da mesa -->
+      <a-entity position="-1.55 0 0.25">
+        <a-cylinder radius-bottom="0.18" radius-top="0.23" height="0.42" position="0 0.21 0" color="#434a47" material="metalness: 0.75; roughness: 0.55"></a-cylinder>
+        <a-circle position="0 0.35 0" rotation="-90 0 0" radius="0.21" color="#240505" material="roughness: 0.2"></a-circle>
+      </a-entity>
+    </a-entity>
+
+    <!-- 2. TRILHO NO TETO COM GANCHOS DE CARNE PENDURADOS (BALANÇANDO) -->
+    <a-entity position="-2.8 5.15 -2.8">
+      <!-- Trilho de aço enferrujado -->
+      <a-box width="0.08" height="0.14" depth="7.5" color="#292320" material="metalness: 0.8; roughness: 0.6"></a-box>
+      <!-- Suportes presos ao teto -->
+      <a-cylinder position="0 0.22 -3" radius="0.03" height="0.4" color="#1e1a18"></a-cylinder>
+      <a-cylinder position="0 0.22 0" radius="0.03" height="0.4" color="#1e1a18"></a-cylinder>
+      <a-cylinder position="0 0.22 3" radius="0.03" height="0.4" color="#1e1a18"></a-cylinder>
+
+      <!-- Gancho 1 -->
+      <a-entity position="0 -0.08 -2.2" animation="property: rotation; from: -3 0 -4; to: 3 0 4; dir: alternate; dur: 3400; loop: true; easing: easeInOutSine">
+        <a-cylinder radius="0.014" height="1.45" position="0 -0.72 0" color="#3b3632" material="metalness: 0.85"></a-cylinder>
+        <a-torus radius="0.12" radius-tubular="0.018" arc="240" rotation="0 0 150" position="0 -1.52 0" color="#5c5652" material="metalness: 0.9; roughness: 0.35"></a-torus>
+      </a-entity>
+
+      <!-- Gancho 2 (Mais baixo) -->
+      <a-entity position="0 -0.08 -0.2" animation="property: rotation; from: 4 0 3; to: -4 0 -3; dir: alternate; dur: 4100; loop: true; easing: easeInOutSine">
+        <a-cylinder radius="0.014" height="1.85" position="0 -0.92 0" color="#3b3632" material="metalness: 0.85"></a-cylinder>
+        <a-torus radius="0.14" radius-tubular="0.02" arc="250" rotation="0 90 150" position="0 -1.92 0" color="#635c58" material="metalness: 0.9; roughness: 0.35"></a-torus>
+      </a-entity>
+
+      <!-- Gancho 3 -->
+      <a-entity position="0 -0.08 1.9" animation="property: rotation; from: -2 0 5; to: 2 0 -5; dir: alternate; dur: 2900; loop: true; easing: easeInOutSine">
+        <a-cylinder radius="0.014" height="1.35" position="0 -0.67 0" color="#3b3632" material="metalness: 0.85"></a-cylinder>
+        <a-torus radius="0.11" radius-tubular="0.016" arc="230" rotation="0 45 150" position="0 -1.42 0" color="#59524e" material="metalness: 0.9; roughness: 0.4"></a-torus>
+      </a-entity>
+    </a-entity>
+
+    <!-- 3. PORTA METÁLICA TRANCADA COM CORRENTES (PAREDE SUL / ATRÁS DO JOGADOR) -->
+    <a-entity id="locked-door" position="0 0 9.85" rotation="0 180 0">
+      <!-- Batente de aço -->
+      <a-box position="0 1.45 0" width="1.85" height="2.9" depth="0.18" color="#1c1e1d" material="metalness: 0.7; roughness: 0.7"></a-box>
+      <!-- Folha da porta enferrujada -->
+      <a-box position="0 1.42 0.04" width="1.62" height="2.76" depth="0.12" color="#2d3330" material="metalness: 0.65; roughness: 0.78"></a-box>
+      <!-- Grade pequena na altura dos olhos -->
+      <a-box position="0 2.05 0.11" width="0.46" height="0.34" depth="0.03" color="#0b0c0c"></a-box>
+      <a-cylinder position="-0.12 2.05 0.12" radius="0.012" height="0.34" color="#4a4e4d" material="metalness: 0.8"></a-cylinder>
+      <a-cylinder position="0 2.05 0.12" radius="0.012" height="0.34" color="#4a4e4d" material="metalness: 0.8"></a-cylinder>
+      <a-cylinder position="0.12 2.05 0.12" radius="0.012" height="0.34" color="#4a4e4d" material="metalness: 0.8"></a-cylinder>
+      <!-- Correntes cruzadas e cadeado pesado -->
+      <a-cylinder position="0 1.25 0.13" rotation="0 0 78" radius="0.025" height="1.75" color="#3b3531" material="metalness: 0.85"></a-cylinder>
+      <a-cylinder position="0 1.25 0.14" rotation="0 0 -78" radius="0.025" height="1.75" color="#3b3531" material="metalness: 0.85"></a-cylinder>
+      <a-box position="0 1.22 0.18" width="0.16" height="0.2" depth="0.07" color="#4d4228" material="metalness: 0.8; roughness: 0.4"></a-box>
+    </a-entity>
+
+    <!-- 4. BARRIS ENFERRUJADOS E CAIXOTES EMPILHADOS NOS CANTOS -->
+    <!-- Canto Noroeste (-7.8, 0, -7.8) -->
+    <a-entity position="-7.8 0 -7.8">
+      <a-cylinder id="barrel-1" radius="0.44" height="1.18" position="0 0.59 0" material="metalness: 0.65; roughness: 0.7"></a-cylinder>
+      <a-cylinder id="barrel-2" radius="0.44" height="1.18" position="1.05 0.59 0.25" material="metalness: 0.65; roughness: 0.7"></a-cylinder>
+      <!-- Barril tombado -->
+      <a-cylinder id="barrel-3" radius="0.42" height="1.15" position="0.4 0.42 1.25" rotation="90 35 0" material="metalness: 0.65; roughness: 0.75"></a-cylinder>
+    </a-entity>
+
+    <!-- Canto Nordeste (7.6, 0, -7.6) - Pilha de caixotes de madeira -->
+    <a-entity position="7.6 0 -7.6">
+      <a-box id="crate-1" position="0 0.5 0" width="1.1" height="1.0" depth="1.1" rotation="0 12 0" material="roughness: 0.9"></a-box>
+      <a-box id="crate-2" position="-1.15 0.45 0.3" width="0.95" height="0.9" depth="0.95" rotation="0 -8 0" material="roughness: 0.9"></a-box>
+      <a-box id="crate-3" position="-0.25 1.4 0.1" width="0.85" height="0.8" depth="0.85" rotation="0 28 0" material="roughness: 0.9"></a-box>
+    </a-entity>
+
+    <!-- 5. PRATELEIRA METÁLICA COM FRASCOS ESCUROS E LATAS VELHAS (PAREDE NORTE-ESQUERDA) -->
+    <a-entity position="-4.8 0 -9.35">
+      <!-- Montantes -->
+      <a-box position="-0.9 1.15 -0.25" width="0.05" height="2.3" depth="0.05" color="#262928" material="metalness: 0.7"></a-box>
+      <a-box position="0.9 1.15 -0.25" width="0.05" height="2.3" depth="0.05" color="#262928" material="metalness: 0.7"></a-box>
+      <a-box position="-0.9 1.15 0.25" width="0.05" height="2.3" depth="0.05" color="#262928" material="metalness: 0.7"></a-box>
+      <a-box position="0.9 1.15 0.25" width="0.05" height="2.3" depth="0.05" color="#262928" material="metalness: 0.7"></a-box>
+      <!-- Prateleiras -->
+      <a-box position="0 0.55 0" width="1.86" height="0.04" depth="0.56" color="#2e3230" material="metalness: 0.6; roughness: 0.8"></a-box>
+      <a-box position="0 1.35 0" width="1.86" height="0.04" depth="0.56" color="#2e3230" material="metalness: 0.6; roughness: 0.8"></a-box>
+      <a-box position="0 2.15 0" width="1.86" height="0.04" depth="0.56" color="#2e3230" material="metalness: 0.6; roughness: 0.8"></a-box>
+
+      <!-- Frascos de vidro âmbar / formol e latas enferrujadas -->
+      <a-cylinder position="-0.55 1.52 0.05" radius="0.09" height="0.3" color="#3b2610" material="opacity: 0.82; transparent: true; roughness: 0.2"></a-cylinder>
+      <a-cylinder position="-0.55 1.69 0.05" radius="0.05" height="0.06" color="#1a1a1a"></a-cylinder>
+
+      <a-cylinder position="-0.25 1.55 -0.05" radius="0.11" height="0.36" color="#24331d" material="opacity: 0.8; transparent: true; roughness: 0.2"></a-cylinder>
+      <a-cylinder position="-0.25 1.75 -0.05" radius="0.06" height="0.06" color="#1a1a1a"></a-cylinder>
+
+      <a-cylinder position="0.35 1.48 0.04" radius="0.11" height="0.22" color="#4f3829" material="metalness: 0.7; roughness: 0.6"></a-cylinder>
+      <a-cylinder position="0.62 1.48 -0.06" radius="0.11" height="0.22" color="#3c423f" material="metalness: 0.7; roughness: 0.6"></a-cylinder>
+
+      <a-box position="-0.4 0.72 0" width="0.45" height="0.3" depth="0.35" color="#332216"></a-box>
+      <a-cylinder position="0.45 0.73 0.05" radius="0.13" height="0.32" color="#2b1b12" material="opacity: 0.85; transparent: true"></a-cylinder>
+    </a-entity>
+
+    <!-- 6. PAINEL DE FERRAMENTAS PENDURADAS NA PAREDE (PAREDE NORTE-DIREITA) -->
+    <a-entity position="4.8 2.1 -9.84">
+      <!-- Tábua suporte -->
+      <a-box width="1.8" height="1.15" depth="0.06" color="#24170f" material="roughness: 0.9"></a-box>
+      <!-- Serrote antigo -->
+      <a-entity position="-0.48 0.05 0.05" rotation="0 0 -12">
+        <a-box position="0 -0.15 0" width="0.14" height="0.65" depth="0.01" color="#666b6e" material="metalness: 0.85; roughness: 0.45"></a-box>
+        <a-box position="0 0.22 0" width="0.18" height="0.14" depth="0.04" color="#3b2010"></a-box>
+      </a-entity>
+      <!-- Machado pesado -->
+      <a-entity position="0.05 0.02 0.05" rotation="0 0 8">
+        <a-cylinder radius="0.024" height="0.82" color="#362112"></a-cylinder>
+        <a-box position="0.11 -0.28 0" width="0.24" height="0.16" depth="0.03" color="#525759" material="metalness: 0.8; roughness: 0.5"></a-box>
+      </a-entity>
+      <!-- Chave inglesa grande -->
+      <a-entity position="0.52 0.08 0.05" rotation="0 0 -5">
+        <a-box width="0.05" height="0.58" depth="0.02" color="#464b4d" material="metalness: 0.8"></a-box>
+        <a-torus position="0 0.28 0" radius="0.07" radius-tubular="0.02" arc="270" rotation="0 0 45" color="#464b4d" material="metalness: 0.8"></a-torus>
+      </a-entity>
+    </a-entity>
+
+    <!-- 7. CADEIRA VELHA QUEBRADA NO CANTO SUDOESTE -->
+    <a-entity position="-6.8 0 6.4" rotation="0 42 0">
+      <a-box position="0 0.46 0" width="0.52" height="0.06" depth="0.5" color="#2e1d12"></a-box>
+      <a-box position="-0.22 0.23 -0.21" width="0.05" height="0.46" depth="0.05" color="#24160d"></a-box>
+      <a-box position="0.22 0.23 -0.21" width="0.05" height="0.46" depth="0.05" color="#24160d"></a-box>
+      <a-box position="-0.22 0.23 0.21" width="0.05" height="0.46" depth="0.05" color="#24160d"></a-box>
+      <a-box position="0.22 0.23 0.21" width="0.05" height="0.46" depth="0.05" color="#24160d"></a-box>
+      <!-- Encosto inclinado -->
+      <a-box position="-0.22 0.78 -0.21" width="0.05" height="0.62" depth="0.05" color="#24160d"></a-box>
+      <a-box position="0.22 0.78 -0.21" width="0.05" height="0.62" depth="0.05" color="#24160d"></a-box>
+      <a-box position="0 0.96 -0.21" width="0.5" height="0.14" depth="0.04" rotation="0 0 -6" color="#2e1d12"></a-box>
+    </a-entity>
+
+  </a-scene>
+
+  <!-- =========================================
+       SCRIPTS: GERAÇÃO PROCEDURAL DE TEXTURAS,
+       OBRAS DE ARTE, ÁUDIO E INTERATIVIDADE
+       ========================================= -->
+  <script>
+    /**
+     * 1. METADADOS DAS 3 EXPOSIÇÕES (IMAGENS DO GOOGLE DRIVE)
+     */
+    const ARTWORKS_DATA = [
+      {
+        id: 0,
+        fileName: "myers.jpg",
+        catalog: "EXPOSIÇÃO #01 // PAREDE NORTE",
+        title: "Exposição 01 — O Vulto (Myers)",
+        artist: "Registro Fotográfico Recuperado // Arquivo Haddonfield (1978)",
+        medium: "Impressão fotográfica em prata coloidal e granulação VHS sob moldura",
+        description:
+          "Encontrada em destaque sob o holofote central do subsolo. A imagem captura a presença imóvel e silenciosa do Vulto emergindo da penumbra, com a máscara pálida desprovida de qualquer expressão humana. O contraste severo e o olhar vazio parecem acompanhar o observador por todo o perímetro do porão.",
+        primaryUrl: "https://drive.google.com/thumbnail?id=1-Xn0tq3apWWnadIx23pq0pEqFZOr6ndz&sz=w1600",
+        fallbackUrl: "https://lh3.googleusercontent.com/d/1-Xn0tq3apWWnadIx23pq0pEqFZOr6ndz=w1600",
+        textureDataUrl: "",
+        displayUrl: "https://drive.google.com/thumbnail?id=1-Xn0tq3apWWnadIx23pq0pEqFZOr6ndz&sz=w1600"
+      },
+      {
+        id: 1,
+        fileName: "myers camisa.jpg",
+        catalog: "EXPOSIÇÃO #02 // PAREDE OESTE",
+        title: "Exposição 02 — Silhueta Urbana (Myers)",
+        artist: "Arquivo Visual Clandestino // Série 'O Bicho-Papão'",
+        medium: "Arte gráfica contrastada e impressão pigmentada sobre tela envelhecida",
+        description:
+          "Exposta na ala oeste do matadouro, esta composição reinterpreta a figura icônica em um corte visual urbano e opressivo. As sombras marcadas e a postura rígida evocam a inevitabilidade de um predador que observa à distância antes de cruzar o limiar da escuridão.",
+        primaryUrl: "https://drive.google.com/thumbnail?id=1yUVl0OeErePjngrN3rFIcF00I8_ZqtKP&sz=w1600",
+        fallbackUrl: "https://lh3.googleusercontent.com/d/1yUVl0OeErePjngrN3rFIcF00I8_ZqtKP=w1600",
+        textureDataUrl: "",
+        displayUrl: "https://drive.google.com/thumbnail?id=1yUVl0OeErePjngrN3rFIcF00I8_ZqtKP&sz=w1600"
+      },
+      {
+        id: 2,
+        fileName: "sub zero.jpg",
+        catalog: "EXPOSIÇÃO #03 // PAREDE LESTE",
+        title: "Exposição 03 — Criogenia Sombria (Sub-Zero)",
+        artist: "Estudo Lin Kuei #07 // Coleção Subterrânea",
+        medium: "Impressão artística de alto contraste com acabamento fosco de arquivo",
+        description:
+          "Posicionada na parede leste em contraste frio com a ferrugem do ambiente. A obra retrata o guerreiro criomante envolto em névoa glacial e sombras profundas, onde o azul gélido irrompe como uma lâmina silenciosa em meio ao ar denso e úmido do porão.",
+        primaryUrl: "https://drive.google.com/thumbnail?id=1GvjLh776kXh3cHwzZP4T2vvey6k4Hyos&sz=w1600",
+        fallbackUrl: "https://lh3.googleusercontent.com/d/1GvjLh776kXh3cHwzZP4T2vvey6k4Hyos=w1600",
+        textureDataUrl: "",
+        displayUrl: "https://drive.google.com/thumbnail?id=1GvjLh776kXh3cHwzZP4T2vvey6k4Hyos=w1600"
+      }
+    ];
+
+    /**
+     * 2. GERADOR PROCEDURAL DE TEXTURAS DO AMBIENTE (CANVAS 2D)
+     */
+    function createEnvironmentTextures() {
+      // A) Textura de Concreto Rachado e Manchado (Piso e Parede Superior)
+      const concreteCanvas = document.createElement("canvas");
+      concreteCanvas.width = 512;
+      concreteCanvas.height = 512;
+      const cCtx = concreteCanvas.getContext("2d");
+
+      cCtx.fillStyle = "#292623";
+      cCtx.fillRect(0, 0, 512, 512);
+
+      // Granulação e manchas de umidade
+      for (let i = 0; i < 6500; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        const r = Math.random() * 3 + 0.5;
+        const shade = Math.floor(22 + Math.random() * 32);
+        cCtx.fillStyle = `rgba(${shade}, ${shade - 2}, ${shade - 4}, 0.45)`;
+        cCtx.fillRect(x, y, r, r);
+      }
+
+      // Manchas grandes de infiltração e ferrugem
+      for (let i = 0; i < 18; i++) {
+        const gx = Math.random() * 512;
+        const gy = Math.random() * 512;
+        const rad = 30 + Math.random() * 90;
+        const grad = cCtx.createRadialGradient(gx, gy, 2, gx, gy, rad);
+        grad.addColorStop(0, "rgba(18, 12, 10, 0.42)");
+        grad.addColorStop(1, "rgba(18, 12, 10, 0)");
+        cCtx.fillStyle = grad;
+        cCtx.beginPath();
+        cCtx.arc(gx, gy, rad, 0, Math.PI * 2);
+        cCtx.fill();
+      }
+
+      // Rachaduras no concreto
+      cCtx.strokeStyle = "rgba(10, 8, 7, 0.75)";
+      cCtx.lineWidth = 1.6;
+      for (let i = 0; i < 9; i++) {
+        let cx = Math.random() * 512;
+        let cy = Math.random() * 512;
+        cCtx.beginPath();
+        cCtx.moveTo(cx, cy);
+        for (let step = 0; step < 12; step++) {
+          cx += (Math.random() - 0.5) * 35;
+          cy += (Math.random() - 0.5) * 35;
+          cCtx.lineTo(cx, cy);
+        }
+        cCtx.stroke();
+      }
+
+      // B) Textura de Azulejos de Açougue Encardidos (Metade inferior das paredes)
+      const tileCanvas = document.createElement("canvas");
+      tileCanvas.width = 512;
+      tileCanvas.height = 512;
+      const tCtx = tileCanvas.getContext("2d");
+
+      tCtx.fillStyle = "#5c5a52";
+      tCtx.fillRect(0, 0, 512, 512);
+
+      const tileSize = 64;
+      for (let y = 0; y < 512; y += tileSize) {
+        for (let x = 0; x < 512; x += tileSize) {
+          const v = 78 + Math.floor(Math.random() * 26);
+          tCtx.fillStyle = `rgb(${v}, ${v - 2}, ${v - 10})`;
+          tCtx.fillRect(x + 2, y + 2, tileSize - 4, tileSize - 4);
+
+          // Sujeira nas bordas de cada azulejo
+          tCtx.strokeStyle = "rgba(35, 22, 15, 0.35)";
+          tCtx.lineWidth = 2;
+          tCtx.strokeRect(x + 3, y + 3, tileSize - 6, tileSize - 6);
+        }
+      }
+
+      // Respingos escuros e escorridos nos azulejos
+      for (let i = 0; i < 45; i++) {
+        const sx = Math.random() * 512;
+        const sy = Math.random() * 512;
+        const sr = 2 + Math.random() * 8;
+        tCtx.fillStyle = Math.random() > 0.4 ? "rgba(58, 12, 10, 0.48)" : "rgba(32, 24, 16, 0.5)";
+        tCtx.beginPath();
+        tCtx.arc(sx, sy, sr, 0, Math.PI * 2);
+        tCtx.fill();
+
+        // Escorrido vertical
+        if (Math.random() > 0.5) {
+          tCtx.fillRect(sx - 1, sy, 2, 12 + Math.random() * 38);
+        }
+      }
+
+      // C) Textura de Madeira Manchada (Mesa de Açougueiro e Caixotes)
+      const woodCanvas = document.createElement("canvas");
+      woodCanvas.width = 512;
+      woodCanvas.height = 512;
+      const wCtx = woodCanvas.getContext("2d");
+
+      wCtx.fillStyle = "#3b2416";
+      wCtx.fillRect(0, 0, 512, 512);
+      for (let y = 0; y < 512; y += 3) {
+        const shade = Math.floor(25 + Math.random() * 25);
+        wCtx.fillStyle = `rgba(${shade + 20}, ${shade}, ${Math.max(5, shade - 10)}, 0.45)`;
+        wCtx.fillRect(0, y, 512, 2);
+      }
+      // Marcas de corte de faca/cutelo
+      wCtx.strokeStyle = "rgba(18, 9, 5, 0.75)";
+      for (let i = 0; i < 55; i++) {
+        const lx = Math.random() * 512;
+        const ly = Math.random() * 512;
+        wCtx.beginPath();
+        wCtx.moveTo(lx, ly);
+        wCtx.lineTo(lx + (Math.random() - 0.5) * 60, ly + (Math.random() - 0.5) * 60);
+        wCtx.stroke();
+      }
+      // Mancha profunda na madeira
+      const bGrad = wCtx.createRadialGradient(256, 256, 10, 256, 256, 140);
+      bGrad.addColorStop(0, "rgba(55, 7, 7, 0.78)");
+      bGrad.addColorStop(1, "rgba(55, 7, 7, 0)");
+      wCtx.fillStyle = bGrad;
+      wCtx.fillRect(0, 0, 512, 512);
+
+      // D) Textura de Metal Enferrujado (Barris)
+      const rustCanvas = document.createElement("canvas");
+      rustCanvas.width = 256;
+      rustCanvas.height = 256;
+      const rCtx = rustCanvas.getContext("2d");
+      rCtx.fillStyle = "#3c2920";
+      rCtx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 900; i++) {
+        rCtx.fillStyle = Math.random() > 0.5 ? "rgba(92, 42, 20, 0.45)" : "rgba(28, 32, 30, 0.5)";
+        rCtx.fillRect(Math.random() * 256, Math.random() * 256, 4, 4);
+      }
+
+      return {
+        concrete: concreteCanvas.toDataURL(),
+        tiles: tileCanvas.toDataURL(),
+        wood: woodCanvas.toDataURL(),
+        rust: rustCanvas.toDataURL()
+      };
+    }
+
+    /**
+     * 3. CARREGADOR DE TEXTURAS REAIS DO GOOGLE DRIVE (COM CORS + FALLBACK)
+     */
+    function createFallbackArtCanvas(art) {
+      const c = document.createElement("canvas");
+      c.width = 720;
+      c.height = 900;
+      const ctx = c.getContext("2d");
+
+      const grad = ctx.createRadialGradient(360, 420, 40, 360, 450, 520);
+      grad.addColorStop(0, "#2c1d18");
+      grad.addColorStop(0.6, "#140d0b");
+      grad.addColorStop(1, "#070404");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 720, 900);
+
+      ctx.strokeStyle = "rgba(180, 140, 95, 0.35)";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(36, 36, 648, 828);
+
+      ctx.fillStyle = "#d6c7b2";
+      ctx.font = "bold 30px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(art.catalog, 360, 360);
+
+      ctx.fillStyle = "#ef233c";
+      ctx.font = "bold 34px serif";
+      ctx.fillText(art.title, 360, 430);
+
+      ctx.fillStyle = "#a89f91";
+      ctx.font = "22px monospace";
+      ctx.fillText(`[ Arquivo: ${art.fileName} ]`, 360, 495);
+      ctx.fillText("Clique no quadro para abrir a obra", 360, 545);
+
+      return c.toDataURL("image/jpeg", 0.9);
+    }
+
+    function loadSingleDriveArtwork(art) {
+      return new Promise(resolve => {
+        const urlsToTry = [art.primaryUrl, art.fallbackUrl];
+        let attemptIndex = 0;
+
+        function tryNextUrl() {
+          if (attemptIndex >= urlsToTry.length) {
+            // Se o navegador bloquear leitura de pixels via CORS no WebGL,
+            // usa textura segura no 3D mas mantém a URL real para o <img> do overlay
+            art.textureDataUrl = createFallbackArtCanvas(art);
+            art.displayUrl = art.primaryUrl;
+            resolve({ art, width: 720, height: 900 });
+            return;
+          }
+
+          const currentUrl = urlsToTry[attemptIndex++];
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.referrerPolicy = "no-referrer";
+
+          img.onload = () => {
+            try {
+              const canvas = document.createElement("canvas");
+              const maxDim = 1280;
+              let w = img.naturalWidth || 720;
+              let h = img.naturalHeight || 900;
+
+              if (w > maxDim || h > maxDim) {
+                if (w > h) {
+                  h = Math.round((h * maxDim) / w);
+                  w = maxDim;
+                } else {
+                  w = Math.round((w * maxDim) / h);
+                  h = maxDim;
+                }
+              }
+
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+
+              // Valida leitura do Canvas (verifica se não houve bloqueio taint de CORS)
+              art.textureDataUrl = canvas.toDataURL("image/jpeg", 0.92);
+              art.displayUrl = currentUrl;
+              resolve({ art, width: w, height: h });
+            } catch (err) {
+              tryNextUrl();
+            }
+          };
+
+          img.onerror = () => {
+            tryNextUrl();
+          };
+
+          img.src = currentUrl;
+        }
+
+        tryNextUrl();
+      });
+    }
+
+    function loadAllDriveArtworks() {
+      return Promise.all(ARTWORKS_DATA.map(art => loadSingleDriveArtwork(art)));
+    }
+
+    /**
+     * 4. COMPONENTES CUSTOMIZADOS DO A-FRAME
+     */
+    // Impede que o jogador atravesse as paredes do porão
+    AFRAME.registerComponent("boundary-clamp", {
+      schema: {
+        minX: { type: "number", default: -8.6 },
+        maxX: { type: "number", default: 8.6 },
+        minZ: { type: "number", default: -8.6 },
+        maxZ: { type: "number", default: 8.6 }
+      },
+      tick: function () {
+        const pos = this.el.object3D.position;
+        if (pos.x < this.data.minX) pos.x = this.data.minX;
+        if (pos.x > this.data.maxX) pos.x = this.data.maxX;
+        if (pos.z < this.data.minZ) pos.z = this.data.minZ;
+        if (pos.z > this.data.maxZ) pos.z = this.data.maxZ;
+      }
+    });
+
+    // Oscilação elétrica realista na lâmpada central do porão
+    AFRAME.registerComponent("lamp-flicker", {
+      init: function () {
+        this.bulb = document.getElementById("flicker-bulb");
+        this.nextFlicker = 0;
+      },
+      tick: function (time) {
+        if (time < this.nextFlicker) return;
+
+        // Ocasionalmente dá uma piscada rápida como mau contato
+        if (Math.random() < 0.08) {
+          const dim = 0.2 + Math.random() * 0.35;
+          this.el.setAttribute("light", "intensity", dim);
+          if (this.bulb) this.bulb.setAttribute("material", "emissiveIntensity", dim);
+          this.nextFlicker = time + 40 + Math.random() * 90;
+        } else {
+          const normal = 0.78 + Math.sin(time * 0.005) * 0.08;
+          this.el.setAttribute("light", "intensity", normal);
+          if (this.bulb) this.bulb.setAttribute("material", "emissiveIntensity", 1.45);
+          this.nextFlicker = time + 120 + Math.random() * 450;
+        }
+      }
+    });
+
+    /**
+     * 5. MOTOR DE ÁUDIO AMBIENTE PROCEDURAL (WEB AUDIO API)
+     *    Gera zumbido elétrico de 60Hz, chiado de fita VHS e goteiras distantes
+     */
+    class BasementAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.isPlaying = false;
+        this.masterGain = null;
+        this.dripTimer = null;
+      }
+
+      init() {
+        if (this.ctx) return;
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioContext();
+
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = 0.22;
+        this.masterGain.connect(this.ctx.destination);
+
+        // 1) Zumbido grave de transformador / lâmpada fluorescente velha (60Hz + 120Hz)
+        const osc1 = this.ctx.createOscillator();
+        const osc2 = this.ctx.createOscillator();
+        const humGain = this.ctx.createGain();
+        osc1.type = "sawtooth";
+        osc1.frequency.value = 58;
+        osc2.type = "sine";
+        osc2.frequency.value = 116;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 160;
+
+        humGain.gain.value = 0.28;
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(humGain);
+        humGain.connect(this.masterGain);
+
+        osc1.start();
+        osc2.start();
+
+        // 2) Chiado suave de fita magnética VHS (Ruído rosa filtrado)
+        const bufferSize = this.ctx.sampleRate * 2;
+        const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.99765 * b0 + white * 0.099046;
+          b1 = 0.96300 * b1 + white * 0.2965164;
+          b2 = 0.57000 * b2 + white * 1.0526913;
+          output[i] = (b0 + b1 + b2 + white * 0.1848) * 0.08;
+        }
+
+        const whiteNoise = this.ctx.createBufferSource();
+        whiteNoise.buffer = noiseBuffer;
+        whiteNoise.loop = true;
+
+        const tapeFilter = this.ctx.createBiquadFilter();
+        tapeFilter.type = "bandpass";
+        tapeFilter.frequency.value = 1400;
+        tapeFilter.Q.value = 0.7;
+
+        const tapeGain = this.ctx.createGain();
+        tapeGain.gain.value = 0.16;
+
+        whiteNoise.connect(tapeFilter);
+        tapeFilter.connect(tapeGain);
+        tapeGain.connect(this.masterGain);
+        whiteNoise.start();
+
+        // 3) Goteiras esporádicas ecoando no porão
+        this.scheduleDrip();
+        this.isPlaying = true;
+      }
+
+      scheduleDrip() {
+        const delay = 2600 + Math.random() * 4800;
+        this.dripTimer = setTimeout(() => {
+          if (this.isPlaying && this.ctx && this.ctx.state === "running") {
+            this.playWaterDrip();
+          }
+          this.scheduleDrip();
+        }, delay);
+      }
+
+      playWaterDrip() {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        const baseFreq = 680 + Math.random() * 420;
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.65, now + 0.09);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+
+        osc.start(now);
+        osc.stop(now + 0.3);
+      }
+
+      playTapeClick() {
+        if (!this.ctx || !this.isPlaying) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.06);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.08);
+      }
+
+      toggle() {
+        if (!this.ctx) {
+          this.init();
+          return true;
+        }
+        if (this.isPlaying) {
+          this.ctx.suspend();
+          this.isPlaying = false;
+        } else {
+          this.ctx.resume();
+          this.isPlaying = true;
+        }
+        return this.isPlaying;
+      }
+    }
+
+    /**
+     * 6. RUÍDO ESTÁTICO VHS EM TEMPO REAL (CANVAS 2D OVERLAY)
+     */
+    function startVhsStaticOverlay() {
+      const canvas = document.getElementById("vhs-noise-canvas");
+      const ctx = canvas.getContext("2d");
+
+      function resize() {
+        canvas.width = Math.floor(window.innerWidth / 3);
+        canvas.height = Math.floor(window.innerHeight / 3);
+      }
+      resize();
+      window.addEventListener("resize", resize);
+
+      let frame = 0;
+      function renderNoise() {
+        frame++;
+        // Atualiza a cada 2 frames para manter 60fps suaves no WebGL
+        if (frame % 2 === 0) {
+          const w = canvas.width;
+          const h = canvas.height;
+          const imgData = ctx.createImageData(w, h);
+          const buffer = new Uint32Array(imgData.data.buffer);
+          const len = buffer.length;
+
+          for (let i = 0; i < len; i++) {
+            if (Math.random() < 0.24) {
+              const lum = (Math.random() * 255) | 0;
+              buffer[i] = (255 << 24) | (lum << 16) | (lum << 8) | lum;
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+        }
+        requestAnimationFrame(renderNoise);
+      }
+      renderNoise();
+    }
+
+    /**
+     * 7. INICIALIZAÇÃO DA CENA, TEXTURAS E INTERATIVIDADE
+     */
+    window.addEventListener("DOMContentLoaded", async () => {
+      // Gera texturas procedurais do porão e carrega as 3 exposições do Google Drive
+      const envTex = createEnvironmentTextures();
+      const loadedArtworks = await loadAllDriveArtworks();
+
+      // Injeta texturas nas superfícies do porão
+      document.getElementById("floor-mesh").setAttribute("material", "src", envTex.concrete);
+      ["wall-north-upper", "wall-south-upper", "wall-west-upper", "wall-east-upper"].forEach(id => {
+        document.getElementById(id).setAttribute("material", "src", envTex.concrete);
+      });
+      ["wall-north-tiles", "wall-south-tiles", "wall-west-tiles", "wall-east-tiles"].forEach(id => {
+        document.getElementById(id).setAttribute("material", "src", envTex.tiles);
+      });
+
+      document.getElementById("butcher-top").setAttribute("material", "src", envTex.wood);
+      ["crate-1", "crate-2", "crate-3"].forEach(id => {
+        document.getElementById(id).setAttribute("material", "src", envTex.wood);
+      });
+      ["barrel-1", "barrel-2", "barrel-3"].forEach(id => {
+        document.getElementById(id).setAttribute("material", "src", envTex.rust);
+      });
+
+      // Cria vigas de madeira e pilares estruturais dinamicamente
+      const beamsContainer = document.getElementById("beams-container");
+      for (let z = -8; z <= 8; z += 4) {
+        const beam = document.createElement("a-box");
+        beam.setAttribute("position", `0 5.42 ${z}`);
+        beam.setAttribute("width", "20");
+        beam.setAttribute("height", "0.32");
+        beam.setAttribute("depth", "0.28");
+        beam.setAttribute("color", "#21150e");
+        beam.setAttribute("material", "roughness: 0.92");
+        beamsContainer.appendChild(beam);
+      }
+      const corners = [
+        [-9.75, -9.75],
+        [9.75, -9.75],
+        [-9.75, 9.75],
+        [9.75, 9.75]
+      ];
+      corners.forEach(([cx, cz]) => {
+        const pillar = document.createElement("a-box");
+        pillar.setAttribute("position", `${cx} 2.8 ${cz}`);
+        pillar.setAttribute("width", "0.45");
+        pillar.setAttribute("height", "5.6");
+        pillar.setAttribute("depth", "0.45");
+        pillar.setAttribute("color", "#1f1916");
+        pillar.setAttribute("material", "roughness: 0.95");
+        beamsContainer.appendChild(pillar);
+      });
+
+      // Aplica as 3 exposições carregadas nas telas 3D, ajusta proporções e configura eventos
+      const reticle = document.getElementById("reticle");
+      const inspectPrompt = document.getElementById("inspect-prompt");
+      const promptTitle = document.getElementById("prompt-title");
+      const artModal = document.getElementById("art-modal");
+      const modalImg = document.getElementById("modal-art-img");
+      const cameraEl = document.getElementById("main-camera");
+      const audioEngine = new BasementAudioEngine();
+
+      document.querySelectorAll(".artwork-plane").forEach(plane => {
+        const artIdx = parseInt(plane.getAttribute("data-art-id"), 10);
+        const loadedItem = loadedArtworks.find(item => item.art.id === artIdx);
+        const artInfo = loadedItem ? loadedItem.art : ARTWORKS_DATA[artIdx];
+
+        // Ajusta dinamicamente a largura/altura da tela e moldura conforme a proporção real da imagem
+        if (loadedItem && loadedItem.width && loadedItem.height) {
+          const aspect = loadedItem.width / loadedItem.height;
+          let targetW = 2.35;
+          let targetH = 2.92;
+
+          if (aspect >= 1) {
+            targetW = 2.85;
+            targetH = Math.max(1.75, Math.min(2.65, targetW / aspect));
+          } else {
+            targetH = 2.95;
+            targetW = Math.max(1.85, Math.min(2.65, targetH * aspect));
+          }
+
+          const frameNum = artIdx + 1;
+          plane.setAttribute("width", targetW.toFixed(2));
+          plane.setAttribute("height", targetH.toFixed(2));
+
+          const outerFrame = document.getElementById(`frame-outer-${frameNum}`);
+          const innerFrame = document.getElementById(`frame-inner-${frameNum}`);
+          const plaque = document.getElementById(`plaque-${frameNum}`);
+
+          if (outerFrame) {
+            outerFrame.setAttribute("width", (targetW + 0.42).toFixed(2));
+            outerFrame.setAttribute("height", (targetH + 0.42).toFixed(2));
+          }
+          if (innerFrame) {
+            innerFrame.setAttribute("width", (targetW + 0.2).toFixed(2));
+            innerFrame.setAttribute("height", (targetH + 0.2).toFixed(2));
+          }
+          if (plaque) {
+            plaque.setAttribute("position", `0 ${(-targetH / 2 - 0.42).toFixed(2)} 0.02`);
+          }
+        }
+
+        // Aplica a textura da obra na malha 3D
+        plane.setAttribute("material", {
+          src: artInfo.textureDataUrl,
+          roughness: 0.6,
+          metalness: 0.05,
+          emissive: "#ffffff",
+          emissiveMap: artInfo.textureDataUrl,
+          emissiveIntensity: 0.14
+        });
+
+        // Hover / Gaze Enter
+        plane.addEventListener("mouseenter", () => {
+          reticle.classList.add("active");
+          promptTitle.textContent = artInfo.title;
+          inspectPrompt.classList.remove("opacity-0", "translate-y-1");
+          plane.setAttribute("material", "emissiveIntensity", 0.34);
+        });
+
+        // Hover / Gaze Leave
+        plane.addEventListener("mouseleave", () => {
+          reticle.classList.remove("active");
+          inspectPrompt.classList.add("opacity-0", "translate-y-1");
+          plane.setAttribute("material", "emissiveIntensity", 0.14);
+        });
+
+        // Clique para abrir o Overlay da obra
+        plane.addEventListener("click", () => {
+          openArtworkOverlay(artInfo);
+        });
+      });
+
+      // Abre o modal de inspeção com a imagem real em alta resolução e ficha curatorial
+      function openArtworkOverlay(art) {
+        audioEngine.playTapeClick();
+
+        // Fallback automático na tag <img> caso a URL primária falhe no navegador
+        modalImg.onerror = () => {
+          if (modalImg.src !== art.fallbackUrl) {
+            modalImg.src = art.fallbackUrl;
+          }
+        };
+        modalImg.src = art.displayUrl || art.primaryUrl;
+
+        document.getElementById("modal-art-catalog").textContent = art.catalog;
+        document.getElementById("modal-art-title").textContent = art.title;
+        document.getElementById("modal-art-artist").textContent = art.artist;
+        document.getElementById("modal-art-medium").textContent = art.medium;
+        document.getElementById("modal-art-desc").textContent = art.description;
+
+        artModal.classList.remove("hidden");
+        artModal.classList.add("flex");
+
+        // Pausa controles WASD enquanto o usuário lê a obra
+        cameraEl.setAttribute("wasd-controls", "enabled: false");
+      }
+
+      // Fecha o modal e devolve o controle da câmera
+      function closeArtworkOverlay() {
+        audioEngine.playTapeClick();
+        artModal.classList.add("hidden");
+        artModal.classList.remove("flex");
+        cameraEl.setAttribute("wasd-controls", "enabled: true");
+      }
+
+      document.getElementById("btn-close-modal").addEventListener("click", closeArtworkOverlay);
+      document.getElementById("btn-close-modal-bottom").addEventListener("click", closeArtworkOverlay);
+
+      // Fecha ao clicar no fundo escuro fora do cartão
+      artModal.addEventListener("click", e => {
+        if (e.target === artModal) {
+          closeArtworkOverlay();
+        }
+      });
+
+      // Fecha com tecla ESC
+      window.addEventListener("keydown", e => {
+        if (e.key === "Escape" && !artModal.classList.contains("hidden")) {
+          closeArtworkOverlay();
+        }
+      });
+
+      // Botão de Entrada na Tela Inicial
+      const introScreen = document.getElementById("intro-screen");
+      document.getElementById("btn-enter").addEventListener("click", () => {
+        audioEngine.init();
+        audioEngine.playTapeClick();
+        introScreen.classList.add("opacity-0", "pointer-events-none");
+        setTimeout(() => introScreen.remove(), 750);
+      });
+
+      // Botão Toggle Áudio
+      const btnAudio = document.getElementById("btn-audio");
+      const audioIcon = document.getElementById("audio-icon");
+      const audioLabel = document.getElementById("audio-label");
+      btnAudio.addEventListener("click", () => {
+        const active = audioEngine.toggle();
+        audioIcon.textContent = active ? "🔊" : "🔇";
+        audioLabel.textContent = active ? "ÁUDIO: ON" : "ÁUDIO: OFF";
+      });
+
+      // Botão Recentralizar Posição
+      document.getElementById("btn-reset-pos").addEventListener("click", () => {
+        audioEngine.playTapeClick();
+        cameraEl.setAttribute("position", "0 1.65 0");
+      });
+
+      // Relógio VHS correndo em tempo real (Baseado na fita de 31 OUT 1974)
+      let secondsElapsed = 19 * 3600 + 42 * 60 + 11;
+      const clockEl = document.getElementById("vhs-clock");
+      setInterval(() => {
+        secondsElapsed++;
+        const hrs = String(Math.floor((secondsElapsed / 3600) % 24)).padStart(2, "0");
+        const mins = String(Math.floor((secondsElapsed % 3600) / 60)).padStart(2, "0");
+        const secs = String(secondsElapsed % 60).padStart(2, "0");
+        clockEl.innerHTML = `${hrs}:${mins}:${secs} &nbsp; OCT 31 1974`;
+      }, 1000);
+
+      // Inicia o efeito de ruído granulado VHS
+      startVhsStaticOverlay();
+    });
+  </script>
+</body>
+</html>
